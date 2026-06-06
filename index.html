@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>タイマー</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="timer-container">
+
+<h1>タイマー</h1>
+
+<div class="preset-buttons">
+    <button data-min="3">3分</button>
+    <button data-min="5">5分</button>
+    <button data-min="15">15分</button>
+    <button data-min="90">90分</button>
+</div>
+
+<div class="custom-time">
+    <label for="minutes">任意時間（分）</label>
+    <input
+        type="number"
+        id="minutes"
+        min="1"
+        value="3"
+    >
+</div>
+
+<div id="display">
+    03:00
+</div>
+
+<div class="control-buttons">
+    <button id="startBtn">開始</button>
+    <button id="pauseBtn">一時停止</button>
+    <button id="resetBtn">リセット</button>
+</div>
+
+
+</div>
+
+<!-- ここからJavaScript -->
+
+<script>
+
+const display = document.getElementById("display");
+const minutesInput = document.getElementById("minutes");
+
+const startBtn = document.getElementById("startBtn");
+const pauseBtn = document.getElementById("pauseBtn");
+const resetBtn = document.getElementById("resetBtn");
+
+const presetButtons =
+    document.querySelectorAll(".preset-buttons button");
+
+let totalSeconds = 180;
+let remainingSeconds = 180;
+
+let timerId = null;
+let endTime = null;
+let running = false;
+
+// ========================================
+// タブタイトル点滅
+// ========================================
+
+let titleFlashId = null;
+
+const defaultTitle = document.title;
+
+Notification.requestPermission();
+
+function formatTime(seconds)
+{
+    const min = Math.floor(seconds / 60);
+    const sec = seconds % 60;
+
+    return (
+        String(min).padStart(2,"0")
+        + ":"
+        + String(sec).padStart(2,"0")
+    );
+}
+
+function updateDisplay()
+{
+    display.textContent =
+        formatTime(remainingSeconds);
+}
+
+function saveState()
+{
+    localStorage.setItem(
+        "timerState",
+        JSON.stringify({
+            totalSeconds,
+            remainingSeconds,
+            running,
+            endTime
+        })
+    );
+}
+
+function loadState()
+{
+    const state =
+        localStorage.getItem("timerState");
+
+    if(!state) return;
+
+    const data = JSON.parse(state);
+
+    totalSeconds = data.totalSeconds;
+    remainingSeconds = data.remainingSeconds;
+    running = data.running;
+    endTime = data.endTime;
+
+    updateDisplay();
+
+    if(running)
+    {
+        startFromSavedState();
+    }
+}
+
+function startFromSavedState()
+{
+    clearInterval(timerId);
+
+    timerId = setInterval(() =>
+    {
+        remainingSeconds =
+            Math.max(
+                0,
+                Math.ceil(
+                    (endTime - Date.now()) / 1000
+                )
+            );
+
+        updateDisplay();
+
+        saveState();
+
+        if(remainingSeconds <= 0)
+        {
+            finishTimer();
+        }
+
+    },250);
+}
+
+function startTimer()
+{
+    if(running) return;
+
+    stopTitleFlash();
+
+    running = true;
+
+    endTime =
+        Date.now()
+        + remainingSeconds * 1000;
+
+    startFromSavedState();
+
+    saveState();
+}
+
+function pauseTimer()
+{
+    if(!running) return;
+
+    clearInterval(timerId);
+
+    remainingSeconds =
+        Math.max(
+            0,
+            Math.ceil(
+                (endTime - Date.now()) / 1000
+            )
+        );
+
+    running = false;
+
+    updateDisplay();
+
+    saveState();
+}
+
+function resetTimer()
+{
+    stopTitleFlash();
+
+    clearInterval(timerId);
+
+    running = false;
+
+    totalSeconds =
+        Number(minutesInput.value) * 60;
+
+    remainingSeconds =
+        totalSeconds;
+
+    updateDisplay();
+
+    saveState();
+}
+
+function beep()
+{
+    const ctx =
+        new AudioContext();
+
+    const osc =
+        ctx.createOscillator();
+
+    const gain =
+        ctx.createGain();
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    osc.frequency.value = 880;
+
+    osc.start();
+
+    gain.gain.setValueAtTime(
+        0.2,
+        ctx.currentTime
+    );
+
+    gain.gain.exponentialRampToValueAtTime(
+        0.001,
+        ctx.currentTime + 1
+    );
+
+    osc.stop(
+        ctx.currentTime + 1
+    );
+}
+
+// ========================================
+// タブタイトル点滅
+// ========================================
+
+function startTitleFlash()
+{
+    if(titleFlashId) return;
+
+    const titles =
+    [
+        "⏰⏰⏰ 時間です！ ⏰⏰⏰",
+        "■■■■■■■■■■■■■■",
+        "【終了】タイマー",
+        "★★★★★"
+    ];
+
+    let index = 0;
+
+    titleFlashId = setInterval(() =>
+    {
+        document.title =
+            titles[index];
+
+        index =
+            (index + 1)
+            % titles.length;
+
+    },500);
+}
+
+function stopTitleFlash()
+{
+    clearInterval(titleFlashId);
+
+    titleFlashId = null;
+
+    document.title = defaultTitle;
+}
+
+function showNotification()
+{
+    if(Notification.permission === "granted")
+    {
+        new Notification(
+            "タイマー終了",
+            {
+                body:
+                "設定時間になりました",
+                requireInteraction: true
+            }
+        );
+    }
+}
+
+function finishTimer()
+{
+    clearInterval(timerId);
+
+    running = false;
+
+    remainingSeconds = 0;
+
+    updateDisplay();
+
+    beep();
+
+    showNotification();
+
+    startTitleFlash();
+
+    saveState();
+}
+
+presetButtons.forEach(button =>
+{
+    button.addEventListener("click",() =>
+    {
+        const min =
+            Number(
+                button.dataset.min
+            );
+
+        minutesInput.value = min;
+
+        totalSeconds = min * 60;
+        remainingSeconds = totalSeconds;
+
+        updateDisplay();
+
+        saveState();
+    });
+});
+
+startBtn.addEventListener(
+    "click",
+    startTimer
+);
+
+pauseBtn.addEventListener(
+    "click",
+    pauseTimer
+);
+
+resetBtn.addEventListener(
+    "click",
+    resetTimer
+);
+
+minutesInput.addEventListener(
+    "change",
+    () =>
+    {
+        if(running) return;
+
+        totalSeconds =
+            Number(
+                minutesInput.value
+            ) * 60;
+
+        remainingSeconds =
+            totalSeconds;
+
+        updateDisplay();
+
+        saveState();
+    }
+);
+
+updateDisplay();
+loadState();
+
+document.addEventListener(
+    "visibilitychange",
+    () =>
+    {
+        if(!document.hidden)
+        {
+            stopTitleFlash();
+        }
+    }
+);
+
+</script>
+
+<!-- JavaScriptここまで -->
+
+</body>
+</html>
